@@ -24,7 +24,8 @@ const CHECK = process.argv.includes('--check');
 
 async function readIfExists(file) {
   try {
-    return await readFile(file, 'utf8');
+    // Windows 的 autocrlf 检出可能是 CRLF；生成结果始终是 LF，比较前统一换行。
+    return (await readFile(file, 'utf8')).replace(/\r\n/g, '\n');
   } catch (error) {
     if (error.code === 'ENOENT') return null;
     throw error;
