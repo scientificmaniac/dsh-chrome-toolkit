@@ -1,0 +1,21 @@
+# 预设：日常本地调试（与 bundle 默认配置等价）。
+# 用法：把本文件的完整条目追加到用户 profile 的 cordis.patch.yml，然后重启宿主。
+# 同一 id 的 config 是整块替换：不要只复制 args 或 env，也不要删掉其他字段。
+# 适用：可信会话、可信站点；有头可见、登录态可在下次启动保留、允许页面 JS 求值。
+# 不允许 file:/本地文件导航；不授予项目目录（只能使用系统临时目录）。
+- id: mcp-chrome-devtools
+  config:
+    serverName: chrome-devtools
+    transport: stdio
+    command: npx
+    args:
+      - '-y'
+      - chrome-devtools-mcp@1.17.0
+      - --no-usage-statistics
+      - --no-performance-crux
+      - --redactNetworkHeaders
+      - --no-file-navigations
+    env:
+      CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1'
+    toolCallTimeoutMs: 120000
+    failOnStartupError: false

@@ -1,0 +1,56 @@
+{
+  "name": "dsh-chrome-devtools",
+  "version": "0.2.0",
+  "description": "DeepSeek Harness profile bundle: Chrome DevTools MCP integration — drives one real Chrome browser through chrome-devtools-mcp via @deepseek-ai/dsh-mcp-client",
+  "type": "module",
+  "main": "index.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/scientificmaniac/DSH-Chrome-devtools.git"
+  },
+  "homepage": "https://github.com/scientificmaniac/DSH-Chrome-devtools#readme",
+  "bugs": {
+    "url": "https://github.com/scientificmaniac/DSH-Chrome-devtools/issues"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "presets",
+    "scripts",
+    "docs"
+  ],
+  "scripts": {
+    "test": "node --test tests/config.test.mjs tests/preset.test.mjs tests/host.test.mjs",
+    "tools:generate": "node scripts/generate-tools.mjs",
+    "tools:check": "node scripts/generate-tools.mjs --check",
+    "preset": "node scripts/preset.mjs",
+    "upstream:bump": "node scripts/upgrade-upstream.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "test:browser": "node scripts/browser-test.mjs"
+  },
+  "engines": {
+    "node": "^20.19.0 || ^22.12.0 || >=23"
+  },
+  "exports": {
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    ".": "./index.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "chrome-devtools",
+    "mcp",
+    "browser"
+  ],
+  "dependencies": {
+    "@deepseek-ai/schemastery": "3.20.2-alpha.3",
+    "yaml": "2.8.1"
+  }
+}

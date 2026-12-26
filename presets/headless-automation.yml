@@ -1,0 +1,25 @@
+# 预设：无头自动化 / CI 类任务。每次服务器进程启动用全新临时 profile，不弹窗。
+# 用法：把本文件的完整条目追加到用户 profile 的 cordis.patch.yml，然后重启宿主。
+# 同一 id 的 config 是整块替换：必须保留全部字段。
+# 与严格隐私预设的区别：保留页面 JS 求值，适合需要 evaluate_script 的自动化；
+# 仍脱敏网络头并禁止服务器 file: 导航，不授予项目目录。
+# --isolated 不会把一个 profile 里的不同 DSH 会话互相隔离：它们仍共用一个浏览器。
+# 需要上传/保存项目文件时用 `node scripts/preset.mjs headless-automation --workspace <目录>`。
+- id: mcp-chrome-devtools
+  config:
+    serverName: chrome-devtools
+    transport: stdio
+    command: npx
+    args:
+      - '-y'
+      - chrome-devtools-mcp@1.17.0
+      - --no-usage-statistics
+      - --no-performance-crux
+      - --redactNetworkHeaders
+      - --no-file-navigations
+      - --headless
+      - --isolated
+    env:
+      CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1'
+    toolCallTimeoutMs: 120000
+    failOnStartupError: false

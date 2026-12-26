@@ -1,0 +1,32 @@
+# Node / 依赖
+node_modules/
+*.log
+npm-debug.log*
+
+# 内部文件（不允许上传至远程）
+docs/development.md
+AGENTS.md
+
+# 外部实测报告与内部调研报告（不入库、不随版本发布）
+*实测报告*
+*调研报告*
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# 临时产物
+tmp/
+dist/
+screenshots/
+
+# 本机宿主实测环境（隔离目录：harness checkout、profile、node_modules、日志、截图）
+.dsh-local/
+
+# Agent 会话与凭据
+.qoder/
+.env
+.env.*

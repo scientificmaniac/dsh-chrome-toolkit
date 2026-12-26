@@ -1,0 +1,20 @@
+# 预设基础：本地项目调试。本文件本身不授予任何项目目录，只有系统临时目录。
+# 推荐不要直接复制：运行 `node scripts/preset.mjs local-project --workspace <经用户确认的目录>`
+# 由脚本校验目录并把 --workspace=<目录> 写进完整覆盖；可重复传多个 --workspace。
+# 与日常预设的区别：允许模型导航到 file: 本地文件，便于检查本地页面；仍仅对 MCP 文件 I/O
+# 实施根目录门禁，绝不是操作系统沙箱。只对可信项目/页面使用。
+- id: mcp-chrome-devtools
+  config:
+    serverName: chrome-devtools
+    transport: stdio
+    command: npx
+    args:
+      - '-y'
+      - chrome-devtools-mcp@1.17.0
+      - --no-usage-statistics
+      - --no-performance-crux
+      - --redactNetworkHeaders
+    env:
+      CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1'
+    toolCallTimeoutMs: 120000
+    failOnStartupError: false

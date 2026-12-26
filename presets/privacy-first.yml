@@ -1,0 +1,25 @@
+# 预设：严格隐私。适用于不愿在浏览器留下登录态、不希望模型触发页面 JS 求值的任务。
+# 用法：把本文件的完整条目追加到用户 profile 的 cordis.patch.yml，然后重启宿主。
+# 同一 id 的 config 是整块替换：必须保留全部字段。
+# 代价：每次服务器进程启动用全新临时 profile，关闭后 Cookie/登录态不保留；
+#       evaluate_script、set_logpoints 关闭，javascript:/data:/vbscript: 与 file: 导航被拒；
+#       不显示有头窗口。这不是网络隔离或 JS 沙箱，目标网站仍可收到浏览数据、页面脚本仍运行。
+- id: mcp-chrome-devtools
+  config:
+    serverName: chrome-devtools
+    transport: stdio
+    command: npx
+    args:
+      - '-y'
+      - chrome-devtools-mcp@1.17.0
+      - --no-usage-statistics
+      - --no-performance-crux
+      - --redactNetworkHeaders
+      - --no-javascript-evaluation
+      - --no-file-navigations
+      - --headless
+      - --isolated
+    env:
+      CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1'
+    toolCallTimeoutMs: 120000
+    failOnStartupError: false

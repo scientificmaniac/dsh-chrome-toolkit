@@ -1,0 +1,34 @@
+# dsh-chrome-devtools 的默认 bundle 补丁（宿主层，一个 profile 一行）。
+# 用 `dsh plugin --profile <name> add <this package>` 安装；新行须重启宿主生效。
+#
+# 版本锁定为 chrome-devtools-mcp@1.17.0：不要改成浮动 tag。升级须走
+# .github/workflows/upstream-upgrade.yml 的人工 PR 与清单审阅。
+# 首次运行由 npx 下载并缓存，不需要全局安装；这仍需要网络访问 npm registry。
+#
+# 默认预设 = daily-debug（日常本地调试）：
+#   - 关闭 Google 遥测、CrUX 字段数据上传与服务器更新检查；
+#   - 网络头脱敏，禁止服务器发起的 file:/本地文件导航；
+#   - 保留 JS 求值、有头可见窗口和专用的持久化调试 profile；
+#   - 不授予任何项目目录：上游只允许系统临时目录与自动临时产物。
+# 要用本地项目文件，复制 presets/local-project.yml 的完整覆盖，并经用户确认后
+# 用 `node scripts/preset.mjs local-project --workspace <已确认目录>` 注入 --workspace。
+# 严格隐私 / 无头自动化见 presets/ 与 README。
+# 这些是 MCP 文件门禁与日志卫生选项，不是浏览器或操作系统安全沙箱。
+- insert:
+    - id: mcp-chrome-devtools
+      name: 'dsh-chrome-devtools'
+      config:
+        serverName: chrome-devtools
+        transport: stdio
+        command: npx
+        args:
+          - '-y'
+          - chrome-devtools-mcp@1.17.0
+          - --no-usage-statistics
+          - --no-performance-crux
+          - --redactNetworkHeaders
+          - --no-file-navigations
+        env:
+          CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1'
+        toolCallTimeoutMs: 120000
+        failOnStartupError: false

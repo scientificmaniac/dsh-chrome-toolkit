@@ -1,0 +1,113 @@
+name: upstream upgrade proposal
+
+# 只提出待人工审阅的 PR，绝不自动合并或直接推送默认分支。
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'chrome-devtools-mcp 的精确版本（留空查询 npm 的 latest 并仅在版本变化时提议）'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+
+      - name: Resolve candidate version
+        id: candidate
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          current="$(node --input-type=module -e "import {UPSTREAM_VERSION} from './scripts/lib/upstream.mjs'; console.log(UPSTREAM_VERSION)")"
+          requested="$(printf '%s' "$REQUESTED_VERSION" | tr -d '[:space:]')"
+          if [ -z "$requested" ]; then
+            requested="$(npm view chrome-devtools-mcp version)"
+          fi
+          if ! [[ "$requested" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::版本必须是精确 semver，不接受 latest、范围或标签：$requested"
+            exit 1
+          fi
+          published="$(npm view "chrome-devtools-mcp@$requested" version)"
+          if [ "$published" != "$requested" ]; then
+            echo "::error::npm registry 上不能确认 chrome-devtools-mcp@$requested"
+            exit 1
+          fi
+          echo "当前锁定：$current；候选：$requested"
+          if [ "$requested" != "$current" ]; then
+            echo "target=$requested" >> "$GITHUB_OUTPUT"
+            echo "current=$current" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump pin and regenerate inventory
+        if: steps.candidate.outputs.target != ''
+        env:
+          TARGET_VERSION: ${{ steps.candidate.outputs.target }}
+        run: |
+          set -euo pipefail
+          node scripts/upgrade-upstream.mjs "$TARGET_VERSION"
+          node scripts/generate-tools.mjs
+
+      - name: Verify candidate before proposing
+        if: steps.candidate.outputs.target != ''
+        env:
+          CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1'
+        run: |
+          set -euo pipefail
+          npm test
+          npm run tools:check
+
+      - name: Open or update review PR
+        if: steps.candidate.outputs.target != ''
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_PR_TOKEN || github.token }}
+          TARGET_VERSION: ${{ steps.candidate.outputs.target }}
+          CURRENT_VERSION: ${{ steps.candidate.outputs.current }}
+        run: |
+          set -euo pipefail
+          branch="automation/upstream-$TARGET_VERSION"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git add cordis.patch.yml presets scripts/lib/upstream.mjs docs README.md README.en.md
+          git commit -m "chore(upstream): propose chrome-devtools-mcp $TARGET_VERSION"
+          existing="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          closed="$(gh pr list --head "$branch" --state closed --json number --jq '.[0].number // empty')"
+          if [ -z "$existing" ] && [ -n "$closed" ]; then
+            # 上一次同一版本的提议已关闭且未合并：仅清理本自动化分支，再重新提请审阅。
+            git push origin --delete "$branch" || true
+          fi
+          git push --force origin "HEAD:$branch"
+          if [ -n "$existing" ]; then
+            echo "已更新现有升级 PR #$existing"
+            exit 0
+          fi
+          gh pr create --base "${GITHUB_REF_NAME:-main}" --head "$branch" \
+            --title "chore(upstream): 审阅 chrome-devtools-mcp $CURRENT_VERSION → $TARGET_VERSION" \
+            --body "$(printf '%s\n' \
+              "自动生成的升级提议：将固定版本从 \`$CURRENT_VERSION\` 改为 \`$TARGET_VERSION\`，等待人工审阅；**不会自动合并**。" \
+              '' \
+              '升级工作流已在提议前运行 `npm test` 与 `npm run tools:check`（真实固定版本握手并比对自动生成的清单）。握手通过不等于完整浏览器回归。' \
+              '' \
+              '审阅清单：' \
+              '- [ ] 阅读上游 release notes / 完整 diff，确认是否有破坏性行为、权限或遥测默认值变化。' \
+              '- [ ] 核对上游 `engines`、真实 `--channel` 取值、Chrome 官方兼容范围与隐私/文件参数语义；必要时同步更新 README 事实说明与预设。' \
+              '- [ ] 审阅 `docs/tools.json`、`docs/tools.md` 和 README 自动生成区块的差异；新工具或条件变化是否影响安全预设？' \
+              '- [ ] 在目标 Windows/macOS/Linux 环境执行真实浏览器验收（导航、快照、截图、上传、文件门禁），不要仅凭清单检查放行。' \
+            )"
+          echo "已创建待审阅升级 PR；可选配置 UPSTREAM_PR_TOKEN 以额外触发 pull_request CI。"
