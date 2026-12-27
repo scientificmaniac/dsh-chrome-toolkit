@@ -8,11 +8,11 @@
   "author": "Nauchnyy-urod",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/scientificmaniac/DSH-Chrome-Toolkit.git"
+    "url": "git+https://github.com/scientificmaniac/dsh-chrome-toolkit.git"
   },
-  "homepage": "https://github.com/scientificmaniac/DSH-Chrome-Toolkit#readme",
+  "homepage": "https://github.com/scientificmaniac/dsh-chrome-toolkit#readme",
   "bugs": {
-    "url": "https://github.com/scientificmaniac/DSH-Chrome-Toolkit/issues"
+    "url": "https://github.com/scientificmaniac/dsh-chrome-toolkit/issues"
   },
   "files": [
     "index.js",

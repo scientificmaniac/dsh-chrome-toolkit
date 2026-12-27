@@ -175,7 +175,7 @@ With JavaScript evaluation disabled in the strict privacy preset, `evaluate_scri
 **Official one-command entry (requires the `dsh` CLI shipped with DSH):**
 
 ```bash
-dsh plugin --profile desktop add github:scientificmaniac/DSH-Chrome-Toolkit
+dsh plugin --profile desktop add github:scientificmaniac/dsh-chrome-toolkit
 ```
 
 Replace `desktop` with your profile (`web`, `headless`, etc.). Restart the host after installing; every session then sees `mcp__chrome-devtools__*`. The first npx run needs network access to fetch the pinned version and launch Chrome. A handshake does not launch the browser; it starts on the first tool call that needs a browser. There is no separate global install of `chrome-devtools-mcp`, but Node.js, npm/npx, a compatible Chrome and DSH itself remain prerequisites.
@@ -189,8 +189,8 @@ dsh plugin --profile desktop remove dsh-chrome-toolkit
 ### Repository installer (development / local setups)
 
 ```bash
-git clone https://github.com/scientificmaniac/DSH-Chrome-Toolkit.git
-cd DSH-Chrome-Toolkit
+git clone https://github.com/scientificmaniac/dsh-chrome-toolkit.git
+cd dsh-chrome-toolkit
 npm ci
 node scripts/install.mjs            # local link install into the web profile; restart after edits
 node scripts/install.mjs --check    # read-only environment check

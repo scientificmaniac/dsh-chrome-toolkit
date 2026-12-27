@@ -175,7 +175,7 @@ node scripts/preset.mjs local-project --workspace "D:\work\my-web-app" > my-loca
 **官方一键入口（需要 DSH 自带 `dsh` CLI）：**
 
 ```bash
-dsh plugin --profile desktop add github:scientificmaniac/DSH-Chrome-Toolkit
+dsh plugin --profile desktop add github:scientificmaniac/dsh-chrome-toolkit
 ```
 
 把 `desktop` 换成你的 profile（如 `web`、`headless`）。安装后**重启宿主**；之后每个会话都能看到 `mcp__chrome-devtools__*`。npx 首次需要联网拉取固定版本并启动 Chrome；握手本身不会启动浏览器，第一次需要浏览器的工具调用才会启动。没有先装全局 `chrome-devtools-mcp` 的步骤，但 Node.js、npm/npx、兼容 Chrome 和 DSH 本身仍是前提。
@@ -189,8 +189,8 @@ dsh plugin --profile desktop remove dsh-chrome-toolkit
 ### 仓库安装脚本（开发 / 本地）
 
 ```bash
-git clone https://github.com/scientificmaniac/DSH-Chrome-Toolkit.git
-cd DSH-Chrome-Toolkit
+git clone https://github.com/scientificmaniac/dsh-chrome-toolkit.git
+cd dsh-chrome-toolkit
 npm ci
 node scripts/install.mjs            # 安装到 web profile 的本地链接；改动重启后生效
 node scripts/install.mjs --check    # 只读环境检查
