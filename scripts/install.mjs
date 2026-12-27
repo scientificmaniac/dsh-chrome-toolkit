@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * dsh-chrome-devtools 一键安装脚本（Windows / macOS / Linux，零第三方依赖）。
+ * dsh-chrome-toolkit 一键安装脚本（Windows / macOS / Linux，零第三方依赖）。
  *
  * 唯一安装方式：官方 bundle 插件——把本仓库以 `dsh plugin` 机制装进目标 profile
  * （宿主重启后全局工具 mcp__chrome-devtools__* 生效）。mcp 行由插件自带，
@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const DEFAULT_PLUGIN_SOURCE = REPO_ROOT
-const DEFAULT_PACKAGE_NAME = 'dsh-chrome-devtools'
+const DEFAULT_PACKAGE_NAME = 'dsh-chrome-toolkit'
 const MIN_NODE_MAJOR = 20
 
 // ---- 参数解析 ---------------------------------------------------------------
@@ -40,7 +40,7 @@ const opts = {
 }
 
 function usage() {
-  console.log(`dsh-chrome-devtools installer
+  console.log(`dsh-chrome-toolkit installer
 
 用法:
   node scripts/install.mjs [options]

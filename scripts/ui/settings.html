@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chrome 调试设置 · DSH</title>
+<link rel="stylesheet" href="/settings.css">
+<script defer src="/settings.js"></script>
+</head>
+<body>
+<header><div><small>DSH　/　Chrome DevTools</small><h1>浏览器调试设置</h1></div><button id="refresh">刷新诊断</button></header>
+<p id="notice" role="status">正在读取配置…</p>
+<main>
+<section><h2>当前配置</h2>
+<p id="profile"></p><p id="runtime"></p><div id="instances"></div>
+<p>进程参数只用于核对启动配置。实时连接、重试与重启请在 DSH 的 MCP 管理器查看。会话级客户端随 Agent 回收。</p>
+</section>
+<section>
+<h2>生成新配置</h2>
+<form id="config">
+<div class="grid">
+<label>预设<select name="preset"><option value="daily-debug">日常调试</option><option value="privacy-first">严格隐私</option><option value="headless-automation">无头自动化</option><option value="local-project">本地项目 · 允许文件导航</option></select></label>
+<label>实例后缀<input name="instance" placeholder="留空修改默认实例" pattern="[a-z0-9][a-z0-9\-]{0,15}"></label>
+<label>工具范围<select name="mode"><option value="">标准</option><option value="slim">极简</option><option value="light">精简类别</option><option value="memory">内存分析</option><option value="mock">网络模拟</option></select></label>
+<label>敏感操作<select name="policy"><option value="ask">逐次审批</option><option value="deny">直接拒绝</option></select></label>
+<label>调用超时（毫秒）<input name="timeout-ms" type="number" min="1" max="2147483647" value="120000" required></label>
+<label>启动超时（毫秒）<input name="startup-ms" type="number" min="1" max="2147483647" value="90000" required></label>
+</div>
+<label>禁止的工具原名<input name="deny" placeholder="upload_file, evaluate_script"></label>
+<label>允许读写的目录，一行一个绝对路径<textarea name="roots" rows="2" placeholder="留空不增加授权"></textarea></label>
+<label><input type="checkbox" name="on-demand"> 按需加载工具</label>
+<label><input type="checkbox" name="per-session"> 按新会话隔离浏览器资料（实验）</label>
+<p>默认同一实例共享页面和登录态。会话隔离仍共享显式授权目录与系统临时目录。脚本、导航、上传和写入指定路径受审批策略约束。</p>
+<button type="submit">预览变更</button>
+</form>
+<div id="plan" hidden><pre id="yaml"></pre><label id="replaceRow"><input id="replace" type="checkbox"> 确认替换同名实例的整个配置，包括手写选项</label>
+<button id="apply" class="primary">备份并写入</button></div>
+<p id="result" role="status"></p>
+</section>
+</main>
+</body></html>

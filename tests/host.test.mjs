@@ -105,7 +105,7 @@ test('多实例强制隔离、超时和能力裁剪均可预览', () => {
     const p = cli(['daily-debug', '--instance', 'qa', '--timeout-ms', '300000', '--idle', '30m', '--on-demand', '--mode', mode, '--deny', 'upload_file']);
     assert.equal(p.status, 0, p.stderr);
     const row = yaml.parse(p.stdout)[0].insert[0];
-    assert.equal(row.name, 'dsh-chrome-devtools');
+    assert.equal(row.name, 'dsh-chrome-toolkit');
     assert.equal(row.config.serverName, 'chrome-devtools-qa');
     assert.equal(row.config.toolCallTimeoutMs, 300000);
     assert.deepEqual(row.config.denyTools, ['upload_file']);
@@ -123,7 +123,7 @@ test('显式写入只改目标配置，保留其他行、拒绝重复、生成�
   const invoke = (...args) => cli([...args, '--apply', 'fixture'], { ...process.env, DSH_HOME: home });
   try {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({dsh:{profile:{bundles:['dsh-chrome-devtools']}}}));
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({dsh:{profile:{bundles:['dsh-chrome-toolkit']}}}));
     const original = '# 保留\r\n- id: other\r\n  config: {enabled: true}\r\n';
     writeFileSync(file, original);
     assert.equal(invoke('privacy-first').status, 0);

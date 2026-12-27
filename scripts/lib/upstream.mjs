@@ -110,7 +110,7 @@ export function withUpstream({ args = [], timeoutMs = 90_000, env = {} } = {}, r
       const init = await request('initialize', {
         protocolVersion: '2025-06-18',
         capabilities: {},
-        clientInfo: { name: 'dsh-chrome-devtools-inventory', version: '1.0.0' },
+        clientInfo: { name: 'dsh-chrome-toolkit-inventory', version: '1.0.0' },
       });
       send({ jsonrpc: '2.0', method: 'notifications/initialized' });
       const tools = [];

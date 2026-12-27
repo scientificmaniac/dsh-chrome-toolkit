@@ -1,12 +1,14 @@
 // DSH Host plugin. The MCP manager owns the connection and its teardown.
+import { mountPerAgent, timedExecution } from './scripts/lib/lifecycle.mjs';
 import z from '@deepseek-ai/schemastery';
 import { canonicalWorkspace } from './scripts/lib/workspace.mjs';
 import { UPSTREAM_SPEC } from './scripts/lib/upstream.mjs';
 
-export const name = 'dsh-chrome-devtools';
+export const name = 'dsh-chrome-toolkit';
 export const inject = ['tools', 'mcpManager'];
 const timeout = () => z.natural().min(1).max(2147483647);
 export const Config = z.object({
+  sessionIsolation: z.boolean().default(false),
   enabled: z.boolean().default(true),
   serverName: z.string().pattern(/^chrome-devtools(?:-[a-z0-9-]{1,16})?$/).required(),
   transport: z.const('stdio').required(),
@@ -37,15 +39,18 @@ export function registration(config) {
       if (!root || canonicalWorkspace(root) !== root) throw new Error('请重新确认 --workspace 的绝对路径');
       return arg;
     }
-    if (/^--idleTimeout=[1-9]\d*[smh]$/.test(arg) || options.has(arg)) return arg;
+    const idle = /^--idleTimeout=([1-9]\d*)([smh])$/.exec(arg);
+    if (idle && Number(idle[1]) * { s: 1, m: 60, h: 3600 }[idle[2]] <= 2147483) return arg;
+    if (options.has(arg)) return arg;
     throw new Error('非预设启动参数，请使用 scripts/preset.mjs 生成受支持的配置');
   });
+  if (flags.filter(f => f.startsWith('--idleTimeout=')).length > 1) throw new Error('重复空闲超时');
   if (!baseline.every(flag => flags.includes(flag))) throw new Error('预设缺少隐私参数');
   if (!flags.includes('--no-file-navigations') && !flags.some(f => f.startsWith('--workspace='))) {
     throw new Error('开启本地导航需要指定 --workspace');
   }
-  if (config.serverName !== 'chrome-devtools' && !flags.includes('--isolated')) {
-    throw new Error('额外实例必须使用 --isolated');
+  if ((config.sessionIsolation || config.serverName !== 'chrome-devtools') && !flags.includes('--isolated')) {
+    throw new Error('额外实例或会话隔离必须使用 --isolated');
   }
   return { transport, command, args, env, toolCallTimeoutMs, startupTimeoutMs, toolLoading };
 }
@@ -66,6 +71,21 @@ export function risk(tool, args = {}) {
   if (['lighthouse_audit', 'take_heapsnapshot', 'screencast_start', 'screencast_stop',
     'performance_start_trace', 'performance_stop_trace'].includes(tool)) return '采集或保存调试数据';
   return inspect.has(tool) || tool === 'load_tools' ? undefined : '浏览器交互或其他操作';
+}
+
+// Do not put script text, form inputs, credentials, query strings or full paths in approvals.
+function approvalSummary(args) {
+  const details = [];
+  if (Number.isSafeInteger(args?.pageId)) details.push('页面 ' + args.pageId);
+  if (typeof args?.url === 'string') {
+    try {
+      const url = new URL(args.url);
+      details.push(['http:', 'https:'].includes(url.protocol) ? url.origin : url.protocol);
+    } catch { details.push('地址无法解析'); }
+  }
+  if (Array.isArray(args?.filePaths)) details.push('文件数 ' + args.filePaths.length);
+  if (args?.filePath || args?.outputDirPath) details.push('写入指定路径');
+  return details.length ? ' · ' + details.join(' · ') : '';
 }
 
 export async function apply(ctx, config) {
@@ -92,10 +112,15 @@ export async function apply(ctx, config) {
     if (exec.signal.aborted) return { kind: 'cancel' };
     const approval = ctx.get('approval');
     if (!approval || !exec.agent) return { kind: 'deny', reason: 'Chrome 操作缺少审批通道' };
-    const outcome = await approval.request({
-      agent: exec.agent, callId: exec.callId, toolName: exec.name, signal: exec.signal,
-      reason: gate.reason,
-    });
+    let outcome;
+    try {
+      outcome = await approval.request({
+        agent: exec.agent, callId: exec.callId, toolName: exec.name, signal: exec.signal,
+        reason: gate.reason + approvalSummary(exec.arguments),
+      });
+    } catch {
+      return exec.signal.aborted ? { kind: 'cancel' } : { kind: 'deny', reason: 'Chrome 审批服务异常，已拒绝执行' };
+    }
     if (outcome === 'cancelled' || exec.signal.aborted) return { kind: 'cancel' };
     if (outcome !== 'allowed-once') return { kind: 'deny', reason: 'Chrome 操作未获批准' };
     approved.add(exec);
@@ -115,21 +140,11 @@ export async function apply(ctx, config) {
   });
   ctx.on('tools/execute', async (exec, next) => {
     if (!exec.name.startsWith(prefix)) return next();
-    const start = Date.now();
-    const timer = setTimeout(() => ctx.logger.info(exec.name + ' 仍在等待结果，超时预算 ' +
-      entry.toolCallTimeoutMs + ' ms'), Math.min(15000, entry.toolCallTimeoutMs / 2));
-    timer.unref?.();
-    try {
-      return await next();
-    } finally {
-      clearTimeout(timer);
-      const elapsed = Date.now() - start;
-      if (exec.signal.aborted || elapsed >= entry.toolCallTimeoutMs - 10) {
-        ctx.logger.warn(exec.name + ' 等待结束，浏览器任务可能仍在运行，重试前请检查页面');
-      } else if (elapsed >= 15000) {
-        ctx.logger.info(exec.name + ' 等待结束 · ' + elapsed + ' ms');
-      }
-    }
+    return timedExecution(exec, next, entry.toolCallTimeoutMs, ctx.logger);
   });
-  ctx.mcpManager.register(serverName, entry);
+  if (config.sessionIsolation) {
+    await mountPerAgent(ctx, entry, serverName);
+  } else {
+    ctx.mcpManager.register(serverName, entry);
+  }
 }

@@ -1,21 +1,32 @@
-# dsh-chrome-devtools — Chrome DevTools for DeepSeek Harness
+# dsh-chrome-toolkit — Chrome DevTools for DeepSeek Harness
 
 [中文](README.md) | English
 
 Give DeepSeek Harness (DSH) agents control over a real Chrome browser via [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp): navigation, clicking, typing, screenshots, accessible/DOM snapshots, console and network inspection, performance traces, and more.
 
-This repository root is itself a DSH bundle plugin: `package.json` declares `dsh.bundle`, and `cordis.patch.yml` is a host-plane patch with a `dsh-chrome-devtools` row registered through the MCP manager. **This release pins `chrome-devtools-mcp@1.17.0`; it no longer follows a floating version.**
+This repository root is itself a DSH bundle plugin: `package.json` declares `dsh.bundle`, and `cordis.patch.yml` is a host-plane patch with a `dsh-chrome-toolkit` row registered through the MCP manager. **This release pins `chrome-devtools-mcp@1.17.0`; it no longer follows a floating version.**
 
 > [!IMPORTANT]
 > **The default is everyday debugging in trusted sessions: not unrestricted disk access, not anonymous browsing and not a sandbox.** Browser tools can expose page content, cookies, requests and logged-in state, and return page data into model context and session logs. No project directory is granted by default. To read or write project files, a user must explicitly approve directories with `--workspace`.
 
-## 0.2.0 quick start
+## What's new in 0.3.0
+
+- **Local settings page**: `npm run settings -- --profile desktop` starts a temporary settings server bound to `127.0.0.1` only; the terminal prints a one-time-token link (do not share it; press Ctrl+C to stop, and it exits after 15 idle minutes). The page only reads and previews the target profile's instances by default; click "Preview changes" then "Back up and write". Replacing an instance requires a confirmation checkbox, and the existing patch is backed up before writing. If the patch changed after preview, the token expired, or the request is replayed, the write is rejected. Replacing overwrites the target instance's entire `config`, including hand-written options.
+- **More accurate diagnostics**: `npm run doctor -- --profile desktop` on Windows filters MCP processes by DSH host process ancestry for the target profile, distinguishes the npx wrapper from the real server, and checks the upstream version and full launch flags; add `--host-pid <PID>` to narrow to one host. `match` only means on-disk config and process arguments agree; connection state still comes from DSH's MCP manager. `unknown` is not a failure or a connected signal. Non-Windows platforms do not provide process checks.
+- **Per-session isolation (experimental)**: `node scripts/preset.mjs privacy-first --per-session` (or the settings-page checkbox) mounts a separate isolated MCP client for each new Agent, reclaimed with the Agent and bypassing the global MCP manager, and forces `--isolated`. Startup cost increases; Agents no longer share tabs or login state, but explicitly granted directories and the OS temp directory remain shared. The default stays in instance mode.
+- **Safer approvals and timeouts**: approval prompts show only page ID, URL origin (scheme/host/port), file count and whether a specific path is written — never scripts, form input, credentials, query strings or full paths. Approval-service errors deny execution. A call timeout sends a cancellation signal down the DSH call chain and waits for the real call to settle; cancellation is cooperative and cannot guarantee Chrome has stopped, so check the page before retrying.
+- **License**: released under the MIT License, copyright YuziSka and Nauchnyy-urod. The plugin originated from [yuzi-ska/DSH-Chrome-devtools](https://github.com/yuzi-ska/DSH-Chrome-devtools) and was substantially rewritten by Nauchnyy-urod since v0.2.0. See [LICENSE](LICENSE).
+
+See the [manual integration checklist](docs/manual-checks.md) for hands-on steps; `npm test` only runs offline tests and does not start DSH or Chrome.
+
+## Quick start
 
 Requires DSH mcpManager and tools. The manager owns status and recovery. Sensitive actions and on-demand calls require one-shot DSH approval. Missing approval channels deny execution. Timed-out tasks may continue. Extra instances are isolated but shared across sessions. Only preset flags are accepted. Custom upstream browser flags below are for reference.
 
 Preview by default. Add `--apply desktop` to back up and write, plus `--replace` for an existing entry. Restart the host.
 
 ```bash
+npm run settings -- --profile desktop          # local settings page; prints a temporary link
 npm run doctor -- --profile desktop --probe
 node scripts/preset.mjs --help
 node scripts/preset.mjs privacy-first --instance audit --on-demand --idle 30m --timeout-ms 300000
@@ -164,7 +175,7 @@ With JavaScript evaluation disabled in the strict privacy preset, `evaluate_scri
 **Official one-command entry (requires the `dsh` CLI shipped with DSH):**
 
 ```bash
-dsh plugin --profile desktop add github:scientificmaniac/DSH-Chrome-devtools
+dsh plugin --profile desktop add github:scientificmaniac/DSH-Chrome-Toolkit
 ```
 
 Replace `desktop` with your profile (`web`, `headless`, etc.). Restart the host after installing; every session then sees `mcp__chrome-devtools__*`. The first npx run needs network access to fetch the pinned version and launch Chrome. A handshake does not launch the browser; it starts on the first tool call that needs a browser. There is no separate global install of `chrome-devtools-mcp`, but Node.js, npm/npx, a compatible Chrome and DSH itself remain prerequisites.
@@ -172,14 +183,14 @@ Replace `desktop` with your profile (`web`, `headless`, etc.). Restart the host 
 To uninstall, first remove any user-layer override for this id so no stale reference remains, then run:
 
 ```bash
-dsh plugin --profile desktop remove dsh-chrome-devtools
+dsh plugin --profile desktop remove dsh-chrome-toolkit
 ```
 
 ### Repository installer (development / local setups)
 
 ```bash
-git clone https://github.com/scientificmaniac/DSH-Chrome-devtools.git
-cd DSH-Chrome-devtools
+git clone https://github.com/scientificmaniac/DSH-Chrome-Toolkit.git
+cd DSH-Chrome-Toolkit
 npm ci
 node scripts/install.mjs            # local link install into the web profile; restart after edits
 node scripts/install.mjs --check    # read-only environment check
@@ -206,7 +217,7 @@ Run `node scripts/install.mjs --help` for `--profile`, `--dsh-home`, `--harness`
 ```yaml
 - insert:
     - id: mcp-chrome-devtools
-      name: 'dsh-chrome-devtools'
+      name: 'dsh-chrome-toolkit'
       config:
         serverName: chrome-devtools
         transport: stdio
@@ -278,22 +289,44 @@ For the full list trust the pinned binary: `npx -y chrome-devtools-mcp@1.17.0 --
 | `--workspace` still does not permit a write | Check that the target is inside a canonical allowed root. Temp is also allowed, but unrelated project directories are not. Browser downloads or writes by a page are not governed by this option. |
 | Windows EPERM switching local link to GitHub source | Run `dsh plugin remove` before `add` so pnpm can replace the old junction. |
 | npm scripts report missing `yaml` | Run `npm ci` in the repository root; script dependencies are locked in package.json. |
+| `npm run settings` page won't open or reports "请使用终端显示的完整链接" | Open the full link printed in the terminal (including the token after `#`), not just `http://127.0.0.1:<port>/`. The token is valid only for this process; Ctrl+C or 15 idle minutes invalidates it, so copy the new link after restarting. |
+| Settings write reports "配置已变化，请重新预览" or "请重新预览并确认覆盖范围" | The patch changed after preview, the preview is older than 2 minutes, the nonce was already used, or replacing an instance was not confirmed. Preview again and tick the confirmation when asked. |
+| `doctor` prints "无法唯一核对全部实例" or "进程信息不可用" | This is `unknown`, not an error or a connected signal: confirm the target host is running with this profile's plugin; with multiple hosts add `--host-pid <PID>`; non-Windows has no process checks, use the MCP manager instead. |
+| Startup is slow or no browser tools after `--per-session` | Session isolation needs the host Loader and starts one MCP client and Chrome per new Agent, so first start is slower. Confirm the config includes `--isolated` and check host logs for session-client messages. |
+| Page state is uncertain after a tool timeout or cancel | Timeout only sends a cancellation signal and cannot guarantee Chrome stopped; check the page and logs before retrying, and make sure nothing was written twice. |
 
 ## Repository layout and development
 
 ```text
 cordis.patch.yml              default bundle row (daily preset + exact pin)
 presets/                      complete user overrides: daily / privacy-first / headless-automation / local-project
+index.js                      DSH plugin entry: config validation, approval, timeout and session-isolation mounting
 scripts/lib/upstream.mjs      pinned constant and real stdio MCP handshake client
+scripts/lib/presets.mjs       preset rendering and full-override validation (shared by CLI and settings page)
+scripts/lib/profile.mjs       profile read/write, backup and concurrent-change protection
+scripts/lib/lifecycle.mjs     per-Agent client mounting and timeout cancellation
+scripts/lib/diagnostics.mjs   profile config and runtime process inspection
+scripts/lib/processes.mjs     Windows process-tree collection and matching
+scripts/lib/settings-server.mjs  local settings server (token, preview, write)
 scripts/generate-tools.mjs    generates docs/tools.json, docs/tools.md and README blocks (--check compares only)
-scripts/preset.mjs            read-only full override renderer; validates --workspace and rejects filesystem roots
+scripts/preset.mjs            read-only full override renderer; --apply writes; --per-session and other options
+scripts/settings.mjs          starts the local settings page
+scripts/doctor.mjs            environment, config and process diagnostics
 scripts/upgrade-upstream.mjs  explicit candidate-version bump used by humans and the upgrade PR workflow
 scripts/install.mjs           local-link install / check / uninstall
-tests/                        offline invariant tests; CI and upgrade workflow live in .github/workflows/
-docs/                         generated inventory snapshot and readable descriptions
+scripts/ui/                   settings-page static assets
+tests/                        offline invariant and runtime tests; CI and upgrade workflow live in .github/workflows/
+docs/                         generated inventory snapshot, readable descriptions and manual integration checklist
+LICENSE                       MIT License (Copyright (c) 2026 YuziSka, Nauchnyy-urod)
 ```
 
 Development notes: after a local-link install, edits to `cordis.patch.yml` need a host restart; the user-layer override takes precedence over bundle defaults. `npm test` needs no browser; `npm run tools:check` only performs the handshake and does not launch the browser. Real-browser acceptance requires local Chrome; this repository does not misrepresent manual acceptance as full automated coverage.
+
+## License
+
+[MIT](LICENSE) © 2026 YuziSka, Nauchnyy-urod
+
+This plugin originated from [yuzi-ska/DSH-Chrome-devtools](https://github.com/yuzi-ska/DSH-Chrome-devtools) by YuziSka; it has been substantially rewritten and extended by Nauchnyy-urod since v0.2.0.
 
 ## References
 

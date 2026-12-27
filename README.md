@@ -1,21 +1,32 @@
-# dsh-chrome-devtools — 给 DeepSeek Harness 的 Chrome DevTools
+# dsh-chrome-toolkit — 给 DeepSeek Harness 的 Chrome DevTools
 
 [中文](README.md) | [English](README.en.md)
 
 通过 [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) 让 DeepSeek Harness（DSH）的 agent 操作一个真实 Chrome：导航、点击、输入、截图、DOM/无障碍快照、控制台、网络、性能追踪等。
 
-本仓库根目录就是一个 DSH bundle 插件：`package.json` 声明 `dsh.bundle`，`cordis.patch.yml` 是宿主层补丁，通过 `dsh-chrome-devtools` 向 DSH MCP 管理器注册服务器。**本版固定使用 `chrome-devtools-mcp@1.17.0`，不再跟随浮动版本。**
+本仓库根目录就是一个 DSH bundle 插件：`package.json` 声明 `dsh.bundle`，`cordis.patch.yml` 是宿主层补丁，通过 `dsh-chrome-toolkit` 向 DSH MCP 管理器注册服务器。**本版固定使用 `chrome-devtools-mcp@1.17.0`，不再跟随浮动版本。**
 
 > [!IMPORTANT]
 > **默认是“可信会话里的日常调试”，不是全盘放行，也不是匿名或沙箱浏览。** 浏览器工具能读页面、Cookie、请求和登录态，并把页面内容带进模型上下文与会话日志。默认不授予任何项目目录；要读写项目文件，必须由用户明确确认目录后用 `--workspace` 单独授权。
 
-## 0.2.0 快速使用
+## 0.3.0 新增功能
+
+- **本地设置页**：`npm run settings -- --profile desktop` 启动仅监听 `127.0.0.1` 的临时设置服务，终端会打印带一次性令牌的访问链接（勿转发；按 Ctrl+C 关闭，空闲 15 分钟自动退出）。页面默认只读取和预览当前 profile 的实例；先“预览变更”再“备份并写入”，替换同名实例需勾选确认，写入前自动备份原 patch；若预览后 patch 被外部修改、令牌过期或重复提交，写入会被拒绝。替换会覆盖目标实例的整个 `config`，包括手写选项。
+- **更准确的诊断**：`npm run doctor -- --profile desktop` 在 Windows 按 DSH 宿主进程树筛选属于目标 profile 的 MCP 进程，区分 npx 外壳与真实 server，并核对上游版本与完整启动参数；可加 `--host-pid <PID>` 缩小到指定宿主。`match` 只表示磁盘配置与进程参数一致，连接状态仍以 DSH 的 MCP 管理器为准；`unknown` 不代表异常或已连接。非 Windows 平台不提供进程核对。
+- **逐会话隔离（实验）**：`node scripts/preset.mjs privacy-first --per-session`（或设置页勾选）为每个新 Agent 单独挂载隔离的 MCP 客户端，随 Agent 回收，不经过全局 MCP 管理器，并强制要求 `--isolated`。启动开销增加；不同 Agent 不再共享标签页与登录态，但显式授权目录和系统临时目录仍然共享。默认保持原有实例模式。
+- **更安全的审批与超时**：审批提示只显示页面 ID、URL 源（协议/主机/端口）、文件数与是否写入指定路径，不包含脚本、表单、凭据、查询串或完整路径；审批服务异常时直接拒绝。调用超时会向 DSH 调用链发送取消信号并等待真实调用收尾；取消是协作式的，不能保证 Chrome 已停止工作，重试前请检查页面。
+- **许可证**：仓库以 MIT 许可证发布，版权归 YuziSka 与 Nauchnyy-urod；本插件最初源自 [yuzi-ska/DSH-Chrome-devtools](https://github.com/yuzi-ska/DSH-Chrome-devtools)，v0.2.0 起由 Nauchnyy-urod 大幅重写。见 [LICENSE](LICENSE)。
+
+实机联调步骤见[联调清单](docs/manual-checks.md)；`npm test` 只跑离线测试，不启动 DSH 或 Chrome。
+
+## 快速使用
 
 需要 DSH 的 mcpManager 与 tools 服务，已在 Desktop 0.4.0-alpha.1 验证。实例状态与恢复由 MCP 管理器负责。导航、脚本、上传、页面交互、文件导出和未知工具逐次请求 DSH 审批。无审批通道时拒绝，审批可能由宿主自动处理。普通快照和截图仍可读取页面。按需加载后的调用也要审批。超时后后台任务可能仍在运行。
 
 默认预览。加 `--apply desktop` 备份并写入，覆盖已有条目另加 `--replace`，重启生效。额外实例强制隔离，同一实例仍跨会话共享。可选 `--policy deny`、`--deny upload_file` 或 `--mode slim|light|memory|mock`。Host 仅接受预设支持的参数，后文上游自定义浏览器参数仅供参考。
 
 ```bash
+npm run settings -- --profile desktop          # 本地设置页，终端打印临时链接
 npm run doctor -- --profile desktop --probe
 node scripts/preset.mjs --help
 node scripts/preset.mjs privacy-first --instance audit --on-demand --idle 30m --timeout-ms 300000
@@ -164,7 +175,7 @@ node scripts/preset.mjs local-project --workspace "D:\work\my-web-app" > my-loca
 **官方一键入口（需要 DSH 自带 `dsh` CLI）：**
 
 ```bash
-dsh plugin --profile desktop add github:scientificmaniac/DSH-Chrome-devtools
+dsh plugin --profile desktop add github:scientificmaniac/DSH-Chrome-Toolkit
 ```
 
 把 `desktop` 换成你的 profile（如 `web`、`headless`）。安装后**重启宿主**；之后每个会话都能看到 `mcp__chrome-devtools__*`。npx 首次需要联网拉取固定版本并启动 Chrome；握手本身不会启动浏览器，第一次需要浏览器的工具调用才会启动。没有先装全局 `chrome-devtools-mcp` 的步骤，但 Node.js、npm/npx、兼容 Chrome 和 DSH 本身仍是前提。
@@ -172,14 +183,14 @@ dsh plugin --profile desktop add github:scientificmaniac/DSH-Chrome-devtools
 卸载（先移除你加的用户层覆盖，避免留下失效引用；然后）：
 
 ```bash
-dsh plugin --profile desktop remove dsh-chrome-devtools
+dsh plugin --profile desktop remove dsh-chrome-toolkit
 ```
 
 ### 仓库安装脚本（开发 / 本地）
 
 ```bash
-git clone https://github.com/scientificmaniac/DSH-Chrome-devtools.git
-cd DSH-Chrome-devtools
+git clone https://github.com/scientificmaniac/DSH-Chrome-Toolkit.git
+cd DSH-Chrome-Toolkit
 npm ci
 node scripts/install.mjs            # 安装到 web profile 的本地链接；改动重启后生效
 node scripts/install.mjs --check    # 只读环境检查
@@ -206,7 +217,7 @@ node scripts/install.mjs --uninstall
 ```yaml
 - insert:
     - id: mcp-chrome-devtools
-      name: 'dsh-chrome-devtools'
+      name: 'dsh-chrome-toolkit'
       config:
         serverName: chrome-devtools
         transport: stdio
@@ -278,22 +289,44 @@ node scripts/install.mjs --uninstall
 | `--workspace` 后仍不能写入 | 检查写的是规范化后允许根内的目标；允许根还包括系统临时目录但不包括任意项目目录。浏览器下载或页面自身写入不受此参数控制。 |
 | 从本地链接切到 GitHub 源时 Windows 报 EPERM | 先 `dsh plugin remove` 再 `add`，避免 pnpm 无法用 junction 覆盖旧链接。 |
 | npm scripts 报缺少 `yaml` | 在仓库根运行 `npm ci`；脚本依赖已随 package.json 锁定。 |
+| `npm run settings` 页面打不开或提示“请使用终端显示的完整链接” | 必须用终端打印的完整链接（含 `#` 后的临时令牌），不要只打开 `http://127.0.0.1:<端口>/`；令牌只对当前进程有效，Ctrl+C 或空闲 15 分钟后失效，重启后重新复制。 |
+| 设置页写入提示“配置已变化，请重新预览”或“请重新预览并确认覆盖范围” | 预览后 patch 被其他插件或手工修改、预览超过 2 分钟、nonce 已用过，或替换同名实例时未勾选确认；重新预览并按提示勾选。 |
+| `doctor` 显示“无法唯一核对全部实例”或“进程信息不可用” | 这是 `unknown`，不代表异常或已连接：确认目标宿主已启动并加载了本 profile 的插件；多宿主时加 `--host-pid <PID>`；非 Windows 不提供进程核对，改看 MCP 管理器。 |
+| `--per-session` 后启动变慢或没有浏览器工具 | 会话隔离需要宿主提供 Loader，并为每个新 Agent 单独启动一个 MCP 客户端和 Chrome，首次启动更慢；确认配置已加 `--isolated`，并查看宿主日志中的会话客户端提示。 |
+| 工具超时或取消后页面状态不确定 | 超时只是发送取消信号，不能保证 Chrome 已停止工作；重试前检查页面与日志，确认没有重复写入。 |
 
 ## 仓库结构与开发
 
 ```text
 cordis.patch.yml              默认 bundle 行（日常预设 + 精确固定版本）
 presets/                      完整用户层覆盖：daily / privacy-first / headless-automation / local-project
+index.js                      DSH 插件入口：配置校验、审批、超时与会话隔离挂载
 scripts/lib/upstream.mjs      固定版本常量与真实 stdio MCP 握手客户端
+scripts/lib/presets.mjs       预设渲染与完整覆盖校验（CLI 与设置页共用）
+scripts/lib/profile.mjs       profile 读取、写入、备份与并发变更保护
+scripts/lib/lifecycle.mjs     逐 Agent 客户端挂载与超时取消
+scripts/lib/diagnostics.mjs   profile 配置与运行进程核对
+scripts/lib/processes.mjs     Windows 进程树收集与匹配
+scripts/lib/settings-server.mjs  本地设置服务（令牌、预览、写入）
 scripts/generate-tools.mjs    生成 docs/tools.json、docs/tools.md、README 工具区块（--check 只比对）
-scripts/preset.mjs            只读渲染完整覆盖；--workspace 校验目录并拒绝文件系统根
+scripts/preset.mjs            只读渲染完整覆盖；--apply 写入；--per-session 等选项
+scripts/settings.mjs          启动本地设置页
+scripts/doctor.mjs            环境、配置与进程诊断
 scripts/upgrade-upstream.mjs  显式候选版本号替换，供人工与升级 PR 工作流使用
 scripts/install.mjs           本地链接安装 / 检查 / 卸载
-tests/                        离线不变量测试；升级工作流与 CI 见 .github/workflows/
-docs/                         自动生成的工具快照与可读描述
+scripts/ui/                   设置页静态资源
+tests/                        离线不变量与运行时测试；升级工作流与 CI 见 .github/workflows/
+docs/                         自动生成的工具快照、可读描述与实机联调清单
+LICENSE                       MIT 许可证（Copyright (c) 2026 YuziSka, Nauchnyy-urod）
 ```
 
 开发提示：本地链接安装后，改 `cordis.patch.yml` 需重启宿主；用户层覆盖优先于 bundle 默认。`npm test` 不需要浏览器，`npm run tools:check` 只握手不启动浏览器；真实浏览器验收需本机 Chrome，本仓库不把手动验收伪装成全自动覆盖。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 YuziSka、Nauchnyy-urod
+
+本插件最初源自 [yuzi-ska/DSH-Chrome-devtools](https://github.com/yuzi-ska/DSH-Chrome-devtools)（作者 YuziSka）；v0.2.0 起由 Nauchnyy-urod 大幅重写并扩展。
 
 ## 参考
 

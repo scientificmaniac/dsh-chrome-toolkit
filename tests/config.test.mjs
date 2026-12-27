@@ -64,7 +64,7 @@ test('bundle 默认行等于 daily-debug，并关闭遥测、更新检查及默�
   assert.equal(patch.length, 1);
   assert.deepEqual(Object.keys(patch[0]), ['insert']);
   assert.ok(Array.isArray(patch[0].insert) && patch[0].insert.length === 1);
-  assert.equal(defaultRow.name, 'dsh-chrome-devtools');
+  assert.equal(defaultRow.name, 'dsh-chrome-toolkit');
   assert.deepEqual(Object.keys(defaultRow).sort(), ['config', 'id', 'name']);
   assert.deepEqual(Object.keys(defaultRow.config).sort(), CONFIG_KEYS);
 
@@ -179,7 +179,8 @@ test('package.json 锁定运行时解析依赖、脚本与 Node engines', () => 
   assert.ok(!pkg.devDependencies || !('yaml' in pkg.devDependencies), '工具脚本运行时不能依赖 devDependencies 中的 yaml');
   assert.equal(pkg.engines?.node, '^20.19.0 || ^22.12.0 || >=23');
   assert.deepEqual(pkg.scripts, {
-    test: 'node --test tests/config.test.mjs tests/preset.test.mjs tests/host.test.mjs',
+    test: 'node --test tests/config.test.mjs tests/preset.test.mjs tests/host.test.mjs tests/runtime.test.mjs',
+    settings: 'node scripts/settings.mjs',
     'tools:generate': 'node scripts/generate-tools.mjs',
     'tools:check': 'node scripts/generate-tools.mjs --check',
     doctor: 'node scripts/doctor.mjs',

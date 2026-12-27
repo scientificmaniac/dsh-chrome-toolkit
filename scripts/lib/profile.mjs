@@ -18,11 +18,12 @@ export function readPatch(dir) {
   return { file, before, doc, rows: doc.toJS() ?? [] };
 }
 
-export function updateProfile(profile, entry, replace) {
+export function updateProfile(profile, entry, replace, expectedText) {
   const dir = profilePath(profile);
   const pkg = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
-  if (!pkg.dsh?.profile?.bundles?.includes('dsh-chrome-devtools')) throw new Error('目标 profile 尚未启用本插件');
+  if (!pkg.dsh?.profile?.bundles?.includes('dsh-chrome-toolkit')) throw new Error('目标 profile 尚未启用本插件');
   const { file, before, doc, rows } = readPatch(dir);
+  if (expectedText !== undefined && expectedText !== before) throw new Error('配置已变化，请重新预览');
   const target = entry.insert?.[0] ?? entry;
   const matches = rows.flatMap((row, i) => {
     if (row?.id === target.id) return [{ i, keys: [i] }];
@@ -37,7 +38,7 @@ export function updateProfile(profile, entry, replace) {
     const row = doc.getIn(keys);
     const config = row?.get?.('config', true);
     if (!yaml.isMap(config) || config.anchor || row.flow ||
-        (row.get('name') && row.get('name') !== 'dsh-chrome-devtools')) {
+        (row.get('name') && row.get('name') !== 'dsh-chrome-toolkit')) {
       throw new Error('已有配置结构特殊，拒绝自动替换');
     }
     const [start, end] = config.range;
@@ -56,7 +57,7 @@ export function updateProfile(profile, entry, replace) {
   }
   const verified = yaml.parse(output, { logLevel: 'error' });
   if (JSON.stringify(verified) !== JSON.stringify(rows)) throw new Error('验证失败，未写入 profile');
-  const backup = file + '.bak-chrome-' + Date.now();
+  const backup = file + '.bak-chrome-' + Date.now() + '-' + randomUUID();
   const tmp = file + '.' + randomUUID() + '.tmp';
   writeFileSync(tmp, output, { flag: 'wx', mode: 0o600 });
   try {
