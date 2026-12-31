@@ -19,19 +19,32 @@ This repository root is itself a DSH bundle plugin: `package.json` declares `dsh
 
 See the [manual integration checklist](docs/manual-checks.md) for hands-on steps; `npm test` only runs offline tests and does not start DSH or Chrome.
 
+## What's new in 0.4.0: DSH 0.4.1 compatibility, call-chain diagnostics and native settings
+
+- **Verified on Desktop `0.4.1-alpha.1`** (previously `0.4.0-alpha.1`): the desktop main session and a subagent both see 38 `mcp__chrome-devtools__*` tools and call them successfully under the default PTC (`run_code`) mode. The headless template does not include `mcpManager`; a test profile must enable `credentials` and insert `mcp-manager` for the plugin to activate.
+- **Cold-start race fixed**: in 0.4.1 a PTC model step could begin before the first MCP connection finished, so `tools` lacked the Chrome tools on that step. Shared mode now waits for this instance's initial connection attempt to settle before plugin activation completes (connected, reconnecting and failed all release immediately; old managers without `list()` skip the wait).
+- **Approvals**: verified that in headless with no approval channel (`--approval-policy ask`, `danger-full-access`) `navigate_page` is denied at the plugin gate with `Chrome 操作未获批准` and never reaches the browser. In addition, an isolated test profile with a test-only `approval/request` responder returning `allowed-once` exercised `fill`, `fill_form`, `click` and `new_page` through the real approval service to complete page operations. Manual clicks on human approval cards remain a checklist item.
+- **Diagnostics**: new `diagnostics` (default `true`) and `diagnosticsFile` options record per-call decision gate, approval wait, dispatch (browser execution plus MCP transport), host post-processing and policy residue, plus MCP readiness state transitions. Parameters, scripts, URLs, page content and model output are never recorded; write failures never affect tool calls. Run `npm run diagnostics` for a report. See [call-chain diagnostics](docs/diagnostics.md) (Chinese) for fields, interpretation and limits.
+
+- **Live A/B benchmark**: on the same DSH 0.4.1 and model with a locally validated test page, 8 runs per arm gave old v0.2.0 7/8 and the new v0.4.0 8/8; mean successful-run latency was about 23.47 s vs 23.32 s. Every error was a model omission of `pageId`; the single failure was the old arm stopping early after its own invalid call, so the difference is not evidence of plugin reliability, and the sample cannot establish a speedup. See [live benchmark](docs/benchmark.md) (Chinese) for method and breakdown.
+- **Native settings (first step)**: DSH 0.4.1's Plugins → `dsh-chrome-toolkit` → Settings renders a native form for three `.volatile()` fields: approval `policy` (`ask`/`deny`), per-call budget `toolCallTimeoutMs` (positive integer milliseconds) and always-denied tools `denyTools`. Saving writes the target profile's patch and immediately constrains later calls; in-flight calls keep their original timeout budget, and newly changed policy does not retroactively alter an already-approved call. Other fields (launch flags, instance name, isolation, diagnostics path, etc.) stay non-volatile and still need a profile patch or `scripts/preset.mjs` plus a host restart. The native form does not replace the standalone settings server's token access, preview, confirmation checkbox and backup flow.
+
 ## Quick start
 
-Requires DSH mcpManager and tools. The manager owns status and recovery. Sensitive actions and on-demand calls require one-shot DSH approval. Missing approval channels deny execution. Timed-out tasks may continue. Extra instances are isolated but shared across sessions. Only preset flags are accepted. Custom upstream browser flags below are for reference.
+Requires DSH mcpManager and tools; latest hands-on verification is Desktop `0.4.1-alpha.1`. The manager owns status and recovery. Sensitive actions and on-demand calls require one-shot DSH approval; 0.4.1 Auto mode may review approvals per model reply, but policy `never` or a missing approval channel always denies and the plugin does not bypass host approval. Timed-out tasks may continue. Extra instances are isolated but shared across sessions. Only preset flags are accepted. Custom upstream browser flags below are for reference.
 
 Preview by default. Add `--apply desktop` to back up and write, plus `--replace` for an existing entry. Restart the host.
 
 ```bash
 npm run settings -- --profile desktop          # local settings page; prints a temporary link
 npm run doctor -- --profile desktop --probe
+npm run diagnostics                          # summarize call-chain diagnostics as per-stage timings
 node scripts/preset.mjs --help
 node scripts/preset.mjs privacy-first --instance audit --on-demand --idle 30m --timeout-ms 300000
 npm run test:browser
 ```
+
+In DSH 0.4.1 Web/Desktop, open Plugins → `dsh-chrome-toolkit` → Settings to change the approval policy, call budget and denied-tool list. The standalone settings server remains available for previewing, backing up and writing the remaining fields.
 
 ## Default safety and privacy baseline
 
@@ -301,6 +314,7 @@ For the full list trust the pinned binary: `npx -y chrome-devtools-mcp@1.17.0 --
 cordis.patch.yml              default bundle row (daily preset + exact pin)
 presets/                      complete user overrides: daily / privacy-first / headless-automation / local-project
 index.js                      DSH plugin entry: config validation, approval, timeout and session-isolation mounting
+client.js                     native settings client (hand-written React factory, no build): three hot-reloadable fields
 scripts/lib/upstream.mjs      pinned constant and real stdio MCP handshake client
 scripts/lib/presets.mjs       preset rendering and full-override validation (shared by CLI and settings page)
 scripts/lib/profile.mjs       profile read/write, backup and concurrent-change protection
@@ -316,11 +330,11 @@ scripts/upgrade-upstream.mjs  explicit candidate-version bump used by humans and
 scripts/install.mjs           local-link install / check / uninstall
 scripts/ui/                   settings-page static assets
 tests/                        offline invariant and runtime tests; CI and upgrade workflow live in .github/workflows/
-docs/                         generated inventory snapshot, readable descriptions and manual integration checklist
+docs/                         generated inventory snapshot, readable descriptions, manual integration checklist and Chinese benchmark report
 LICENSE                       MIT License (Copyright (c) 2026 YuziSka, Nauchnyy-urod)
 ```
 
-Development notes: after a local-link install, edits to `cordis.patch.yml` need a host restart; the user-layer override takes precedence over bundle defaults. `npm test` needs no browser; `npm run tools:check` only performs the handshake and does not launch the browser. Real-browser acceptance requires local Chrome; this repository does not misrepresent manual acceptance as full automated coverage.
+Development notes: after a local-link install, edits to `cordis.patch.yml` need a host restart; the user-layer override takes precedence over bundle defaults. The exception is `.volatile()` fields saved from native settings, which hot update while the host is alive. The native client depends on `dsh-client-ui-settings` and `dsh-client-ui-plugin-manager`, so the form only appears on DSH 0.4.1+ native settings; older hosts hide it without affecting the rest of the plugin. `npm test` needs no browser; `npm run tools:check` only performs the handshake and does not launch the browser. Real-browser acceptance requires local Chrome; this repository does not misrepresent manual acceptance as full automated coverage.
 
 ## License
 

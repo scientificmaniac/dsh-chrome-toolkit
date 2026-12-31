@@ -61,7 +61,7 @@ test('审批只显示页面和 URL 源，第二次调用重新询问，异常拒
       if (requests.length === 3) throw new Error('hidden');
       return requests.length === 1 ? 'allowed-once' : 'rejected';
     } }),
-  }, Config(structuredClone(daily)));
+}, Config({ ...structuredClone(daily), diagnostics: false }));
   const run = async () => {
     const exec = { signal:new AbortController().signal, name:'mcp__chrome-devtools__new_page', agent:{},
       arguments:{ url:'https://secret:pass@example.org/secret?token=hidden', pageId:12 } };
@@ -96,7 +96,7 @@ test('超时主动取消并等待真实调用收尾，成功不遗留取消计�
   assert.equal(logs.length, 1);
 });
 test('会话隔离强制临时资料，每个 Agent 只挂载一次，回收不影响其他 Agent', async () => {
-  const cfg = Config(buildPreset('daily-debug', [], { 'per-session':true }).entries[0].config);
+  const cfg = Config({ ...buildPreset('daily-debug', [], { 'per-session':true }).entries[0].config, diagnostics: false });
   assert.ok(cfg.args.includes('--isolated'));
   assert.throws(() => registration({ ...cfg, args:daily.args }), /isolated/);
   const calls = [], disposed = [], events = {};

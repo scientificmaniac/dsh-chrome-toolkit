@@ -1,5 +1,6 @@
 // DSH Host plugin. The MCP manager owns the connection and its teardown.
-import { mountPerAgent, timedExecution } from './scripts/lib/lifecycle.mjs';
+import { mountPerAgent, timedExecution, waitForInitialConnection } from './scripts/lib/lifecycle.mjs';
+import { createTracer, resolveTraceFile } from './scripts/lib/trace.mjs';
 import z from '@deepseek-ai/schemastery';
 import { canonicalWorkspace } from './scripts/lib/workspace.mjs';
 import { UPSTREAM_SPEC } from './scripts/lib/upstream.mjs';
@@ -7,6 +8,8 @@ import { UPSTREAM_SPEC } from './scripts/lib/upstream.mjs';
 export const name = 'dsh-chrome-toolkit';
 export const inject = ['tools', 'mcpManager'];
 const timeout = () => z.natural().min(1).max(2147483647);
+// 只有这三项声明为 volatile：DSH 原生设置表单可以热更新它们，其他字段（启动参数、
+// 实例名、隔离方式、诊断路径等）仍需改 profile 补丁并重载插件，不在 UI 中暴露。
 export const Config = z.object({
   sessionIsolation: z.boolean().default(false),
   enabled: z.boolean().default(true),
@@ -15,16 +18,26 @@ export const Config = z.object({
   command: z.const('npx').required(),
   args: z.array(String).required(),
   env: z.dict(String).required(),
-  toolCallTimeoutMs: timeout().default(120000),
+  toolCallTimeoutMs: timeout().default(120000).volatile(),
   startupTimeoutMs: timeout().default(90000),
   failOnStartupError: z.const(false).default(false),
   toolLoading: z.union(['eager', 'on-demand']).default('eager'),
-  policy: z.union(['ask', 'deny']).default('ask'),
-  denyTools: z.array(String).default([]),
+  policy: z.union(['ask', 'deny']).default('ask').volatile(),
+  denyTools: z.array(String).default([]).volatile(),
+  // 调用链诊断默认开启：仅记录耗时元数据到 JSONL，可通过 diagnostics=false 关闭。
+  diagnostics: z.boolean().default(true),
+  diagnosticsFile: z.string().default(''),
 });
 
+// DSH Loader 会把 volatile 字段交给插件一个带 get() 的活引用；直接调用 Config()
+// 的测试与旧版宿主仍收到普通值，两种形态都按当前值读取。
+function current(value) {
+  return value !== null && typeof value === 'object' && typeof value.get === 'function' ? value.get() : value;
+}
+
 export function registration(config) {
-  const { args, env, command, transport, toolCallTimeoutMs, startupTimeoutMs, toolLoading } = config;
+  const { args, env, command, transport, startupTimeoutMs, toolLoading } = config;
+  const toolCallTimeoutMs = current(config.toolCallTimeoutMs);
   if (args[0] !== '-y' || args[1] !== UPSTREAM_SPEC ||
       Object.keys(env).length !== 1 || env.CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS !== '1') {
     throw new Error('需要固定版本与完整的预设环境，请重新生成预设');
@@ -91,39 +104,53 @@ function approvalSummary(args) {
 export async function apply(ctx, config) {
   if (!config.enabled) return;
   const entry = registration(config);
-  const { serverName, policy, denyTools, toolLoading } = config;
+  const { serverName, toolLoading } = config;
   const prefix = 'mcp__' + serverName + '__';
   const approved = new WeakSet();
+  const trace = createTracer({ file: resolveTraceFile(config), logger: ctx.logger });
   function decision(exec) {
     if (!exec.name.startsWith(prefix)) return;
     const tool = exec.name.slice(prefix.length);
-    if (denyTools.includes(tool)) return { deny: true, reason: 'Chrome 策略禁止 ' + tool };
+    // 每次决策都读取当前值：原生设置改写后立即约束下一次调用（包括已排队或已排队待审的）。
+    if ((current(config.denyTools) ?? []).includes(tool)) return { deny: true, reason: 'Chrome 策略禁止 ' + tool };
     const reason = risk(tool, exec.arguments) ??
       (toolLoading === 'on-demand' && tool !== 'load_tools' ? '调用按需加载的工具' : undefined);
-    if (reason) return { deny: policy === 'deny', reason: serverName + ' / ' + tool + ' · ' + reason };
+    if (reason) return { deny: current(config.policy) === 'deny', reason: serverName + ' / ' + tool + ' · ' + reason };
   }
 
   ctx.on('tools/pre-execute', async (exec, next) => {
+    if (!exec.name.startsWith(prefix)) return next();
+    const tool = exec.name.slice(prefix.length);
     const gate = decision(exec);
-    if (!gate) return next();
-    if (gate.deny) return { kind: 'deny', reason: '已禁止 ' + gate.reason };
+    trace.startExec(exec, { server: serverName, tool, exempt: !gate });
+    if (!gate) { trace.decide(exec, 'allowed', 'exempt'); return next(); }
+    if (gate.deny) { trace.decide(exec, 'denied', 'policy'); return { kind: 'deny', reason: '已禁止 ' + gate.reason }; }
     const previous = await next();
-    if (previous.kind === 'deny' || previous.kind === 'cancel') return previous;
-    if (exec.signal.aborted) return { kind: 'cancel' };
+    if (previous.kind === 'deny' || previous.kind === 'cancel') {
+      trace.decide(exec, previous.kind === 'deny' ? 'denied' : 'cancelled', 'downstream-' + previous.kind);
+      return previous;
+    }
+    if (exec.signal.aborted) { trace.decide(exec, 'cancelled', 'aborted-before-approval'); trace.markCancelled(exec); return { kind: 'cancel' }; }
     const approval = ctx.get('approval');
-    if (!approval || !exec.agent) return { kind: 'deny', reason: 'Chrome 操作缺少审批通道' };
+    if (!approval || !exec.agent) { trace.decide(exec, 'denied', 'missing-approval-channel'); return { kind: 'deny', reason: 'Chrome 操作缺少审批通道' }; }
     let outcome;
+    trace.approvalStart(exec);
     try {
       outcome = await approval.request({
         agent: exec.agent, callId: exec.callId, toolName: exec.name, signal: exec.signal,
         reason: gate.reason + approvalSummary(exec.arguments),
       });
     } catch {
+      trace.approvalEnd(exec, 'error');
+      trace.decide(exec, exec.signal.aborted ? 'cancelled' : 'denied', 'approval-exception');
+      if (exec.signal.aborted) trace.markCancelled(exec);
       return exec.signal.aborted ? { kind: 'cancel' } : { kind: 'deny', reason: 'Chrome 审批服务异常，已拒绝执行' };
     }
-    if (outcome === 'cancelled' || exec.signal.aborted) return { kind: 'cancel' };
-    if (outcome !== 'allowed-once') return { kind: 'deny', reason: 'Chrome 操作未获批准' };
+    trace.approvalEnd(exec, outcome);
+    if (outcome === 'cancelled' || exec.signal.aborted) { trace.decide(exec, 'cancelled', 'approval-cancelled'); trace.markCancelled(exec); return { kind: 'cancel' }; }
+    if (outcome !== 'allowed-once') { trace.decide(exec, 'denied', 'approval-not-granted'); return { kind: 'deny', reason: 'Chrome 操作未获批准' }; }
     approved.add(exec);
+    trace.decide(exec, 'allowed', 'approval');
     return previous;
   });
   // Even if an earlier pre-execute hook short-circuits, no unapproved call passes.
@@ -133,18 +160,42 @@ export async function apply(ctx, config) {
   });
   ctx.on('mcp-manager/status', (key, status) => {
     if (key !== serverName) return;
+    trace.connection(serverName, status.state, {
+      ...(status.attempt === undefined ? {} : { attempt: status.attempt }),
+      ...(status.maxAttempts === undefined ? {} : { maxAttempts: status.maxAttempts }),
+      ...(status.toolCount === undefined ? {} : { toolCount: status.toolCount }),
+      ...(status.reason === undefined ? {} : { reason: status.reason }),
+    });
     const detail = status.state === 'reconnecting' ? ' ' + status.attempt + '/' + status.maxAttempts
       : status.state === 'connected' ? ' · ' + status.toolCount + ' tools'
       : status.state === 'failed' ? ' · 请检查 doctor 并在 MCP 管理器重启实例' : '';
     ctx.logger.info(serverName + ' · ' + status.state + detail);
   });
   ctx.on('tools/execute', async (exec, next) => {
-    if (!exec.name.startsWith(prefix)) return next();
-    return timedExecution(exec, next, entry.toolCallTimeoutMs, ctx.logger);
+    if (!exec.name.startsWith(prefix)) {
+      trace.startOther(exec, exec.name);
+      return next();
+    }
+    trace.dispatchStart(exec);
+    try {
+      // 启动预算在派发时读取；已在执行中的调用保留原定时器。
+      return await timedExecution(exec, next, current(config.toolCallTimeoutMs), ctx.logger, () => trace.markTimeout(exec));
+    } finally {
+      // 此时 exec.signal 已恢复为调用方信号；仅当取消来自调用方才标记，插件预算超时仍只记 timedOut。
+      if (exec.signal.aborted) trace.markCancelled(exec);
+      trace.dispatchEnd(exec);
+    }
   });
+  // 最终结果观察点：记录总耗时与宿主收尾耗时，不保存结果内容。
+  ctx.on('tools/result', (exec, result) => {
+    trace.finish(exec, result);
+  });
+  trace.connection(serverName, 'register', { mode: config.sessionIsolation ? 'per-agent' : 'shared' });
   if (config.sessionIsolation) {
-    await mountPerAgent(ctx, entry, serverName);
+    await mountPerAgent(ctx, entry, serverName, (phase, extra) => trace.perAgent(serverName, phase, extra));
   } else {
     ctx.mcpManager.register(serverName, entry);
+    // 首次连接尝试结束前不让插件完成激活，避免首个模型步骤在 Chrome 工具注册前开始。
+    await waitForInitialConnection(ctx.mcpManager, serverName, entry.startupTimeoutMs);
   }
 }

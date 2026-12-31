@@ -179,11 +179,12 @@ test('package.json 锁定运行时解析依赖、脚本与 Node engines', () => 
   assert.ok(!pkg.devDependencies || !('yaml' in pkg.devDependencies), '工具脚本运行时不能依赖 devDependencies 中的 yaml');
   assert.equal(pkg.engines?.node, '^20.19.0 || ^22.12.0 || >=23');
   assert.deepEqual(pkg.scripts, {
-    test: 'node --test tests/config.test.mjs tests/preset.test.mjs tests/host.test.mjs tests/runtime.test.mjs',
+    test: 'node --test tests/config.test.mjs tests/preset.test.mjs tests/host.test.mjs tests/runtime.test.mjs tests/trace.test.mjs',
     settings: 'node scripts/settings.mjs',
     'tools:generate': 'node scripts/generate-tools.mjs',
     'tools:check': 'node scripts/generate-tools.mjs --check',
     doctor: 'node scripts/doctor.mjs',
+    diagnostics: 'node scripts/diagnostics-report.mjs',
     'test:browser': 'node scripts/browser-test.mjs',
     preset: 'node scripts/preset.mjs',
     'upstream:bump': 'node scripts/upgrade-upstream.mjs',

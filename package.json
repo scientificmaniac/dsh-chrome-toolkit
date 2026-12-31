@@ -1,6 +1,6 @@
 {
   "name": "dsh-chrome-toolkit",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "DeepSeek Harness profile bundle: Chrome DevTools MCP integration — drives one real Chrome browser through chrome-devtools-mcp via @deepseek-ai/dsh-mcp-client",
   "type": "module",
   "main": "index.js",
@@ -16,18 +16,20 @@
   },
   "files": [
     "index.js",
+    "client.js",
     "cordis.patch.yml",
     "presets",
     "scripts",
     "docs"
   ],
   "scripts": {
-    "test": "node --test tests/config.test.mjs tests/preset.test.mjs tests/host.test.mjs tests/runtime.test.mjs",
+    "test": "node --test tests/config.test.mjs tests/preset.test.mjs tests/host.test.mjs tests/runtime.test.mjs tests/trace.test.mjs",
     "tools:generate": "node scripts/generate-tools.mjs",
     "tools:check": "node scripts/generate-tools.mjs --check",
     "preset": "node scripts/preset.mjs",
     "upstream:bump": "node scripts/upgrade-upstream.mjs",
     "doctor": "node scripts/doctor.mjs",
+    "diagnostics": "node scripts/diagnostics-report.mjs",
     "test:browser": "node scripts/browser-test.mjs",
     "settings": "node scripts/settings.mjs"
   },
@@ -37,11 +39,19 @@
   "exports": {
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json",
+    "./client": "./client.js",
     ".": "./index.js"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ],
+      "platform": "web"
     }
   },
   "keywords": [

@@ -31,6 +31,14 @@ node scripts/preset.mjs privacy-first --per-session --apply qa
 
 验证短暂断连后重连状态、尝试次数、失败状态和管理器重启。仅对测试实例执行故障注入。恢复后重新核对审批是否生效。
 
-## 5. 原有浏览器回归
+## 5. 原生设置与配置热更新
+
+仅使用已安装当前工作副本的独立测试 profile（如 `qa-web`），不要修改日常 `desktop` profile。重启测试宿主后进入「插件」→ `dsh-chrome-toolkit` →「设置」，确认三个控件渲染及当前值。修改单次调用预算并保存，检查目标 profile 的 `cordis.patch.yml` 已写回且其它启动参数保持原样；再在表单中设置禁止工具与审批策略。后续 Chrome 调用应立即受新策略约束（被禁止工具不进入浏览器，`deny` 下需审批工具被拒、免审批只读工具仍放行）；正在执行的调用保留原超时定时器，不被之后保存的预算改写。原生设置只覆盖这三个可热更新字段，其他字段仍需 `scripts/preset.mjs` 或 profile 补丁并重启；独立设置服务的令牌、预览、确认勾选、备份与并发修改拒绝流程继续按第 1 节检查。
+
+## 6. 调用链诊断
+
+在测试实例配置中显式指定 `diagnosticsFile`（例如工作区外的临时目录），避免污染默认诊断文件；也可临时设 `diagnostics: false` 确认不再写入。分别执行：免审批的 `list_pages`；被策略拒绝的调用；`denyTools` 放行前的审批等待；较慢的浏览器操作（如短预算 `wait_for` 触发超时）；以及模型只运行 `run_code` 而未调用 Chrome 的一步。运行 `npm run diagnostics`（或 `node scripts/diagnostics-report.mjs --file <路径> --json`），核对 `conn` 首次就绪时间与状态序列、`tool` 的 `gate`/`decision`/`outcome`/`approvalOutcome`/`timedOut`、分阶段 `approvalMs`/`dispatchMs`/`postMs`/`policyMs`、以及 `other.pendingServers`。确认记录中无参数、脚本、URL、页面内容、Cookie 或模型输出；删除临时诊断文件后确认工具调用不受影响。注意 `dispatchMs` 合并浏览器执行与 MCP 传输，`policyMs` 是差值而非独立计时器。
+
+## 7. 原有浏览器回归
 
 运行 `npm run test:browser` 验证本地导航、快照、截图、trace、上传和目录越界拒绝。它使用独立无头 Chrome，不能替代上述 DSH 联调。恢复测试配置时先检查备份后是否有其他插件写入，避免整文件回滚覆盖新变更。

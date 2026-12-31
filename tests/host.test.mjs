@@ -11,7 +11,7 @@ import { ROOT, UPSTREAM_SPEC } from '../scripts/lib/upstream.mjs';
 function defaults() {
   return yaml.parse(readFileSync(path.join(ROOT, 'cordis.patch.yml'), 'utf8'))[0].insert[0].config;
 }
-async function host(overrides = {}, outcome = 'allowed-once') {
+async function host(overrides = {}, outcome = 'allowed-once', config) {
   const h = { events: {}, approvals: [], logs: [] };
   const log = text => h.logs.push(text);
   await apply({
@@ -20,7 +20,7 @@ async function host(overrides = {}, outcome = 'allowed-once') {
     get: key => key === 'approval' && outcome ? { request: async req => { h.approvals.push(req); return outcome; } } : undefined,
     logger: { info: log, warn: log },
     mcpManager: { register: (key, value) => { h.key = key; h.entry = value; } },
-  }, Config({ ...defaults(), ...overrides }));
+  }, config ?? Config({ ...defaults(), diagnostics: false, ...overrides }));
   h.pre = (exec, kind = 'allow') => h.events['tools/pre-execute'](exec, async () => ({ kind }));
   return h;
 }
@@ -73,6 +73,58 @@ test('策略、审批失败和取消均不会执行，其他插件不受影响',
   assert.equal((await h.pre({ ...e, name: 'mcp__other__upload_file' })).kind, 'allow');
   assert.equal(h.approvals.length, 0);
   assert.equal((await (await host({ policy: 'deny' })).pre(e)).kind, 'deny');
+});
+test('volatile 配置热更新立即约束后续调用，正在执行的超时预算不被改写', async () => {
+  const cfg = Config({ ...defaults(), diagnostics: false, policy: 'ask', denyTools: [], toolCallTimeoutMs: 120000 });
+  const write = (ref, value) => {
+    assert.equal(typeof ref.get, 'function');
+    const symbol = Object.getOwnPropertySymbols(ref).find(s => String(s).includes('volatile.write'));
+    assert.ok(symbol, 'Config 应暴露 volatile 写入符号');
+    ref[symbol](value);
+  };
+  const h = await host({}, 'allowed-once', cfg);
+  const e1 = call('evaluate_script');
+  assert.equal((await h.pre(e1)).kind, 'allow');
+  assert.equal(h.guard(e1), undefined);
+  assert.equal(h.approvals.length, 1);
+  write(cfg.policy, 'deny');
+  assert.equal((await h.pre(call('evaluate_script'))).kind, 'deny');
+  assert.equal(h.approvals.length, 1, '策略热改为 deny 后不再请求审批');
+  const read = call('list_pages');
+  assert.equal((await h.pre(read)).kind, 'allow');
+  assert.equal(h.guard(read), undefined, '免审批只读不受 policy 影响');
+  write(cfg.denyTools, ['list_pages']);
+  assert.equal((await h.pre(call('list_pages'))).kind, 'deny');
+  assert.equal(h.guard(call('list_pages')), 'Chrome 操作未获批准 · Chrome 策略禁止 list_pages');
+  write(cfg.denyTools, []);
+  write(cfg.policy, 'ask');
+  assert.equal((await h.pre(call('list_pages'))).kind, 'allow');
+  // 先以 60ms 预算开始调用，进入 next 后热改为 5000ms；原定时器仍应触发。
+  write(cfg.toolCallTimeoutMs, 60);
+  const started = Date.now();
+  let changed = false;
+  const slowExec = call('wait_for', { text: '不存在的文本' });
+  const slow = h.events['tools/execute'](slowExec, async () => {
+    write(cfg.toolCallTimeoutMs, 5000);
+    changed = true;
+    return new Promise(resolve => {
+      const late = setTimeout(() => resolve('late'), 1500);
+      slowExec.signal.addEventListener('abort', () => { clearTimeout(late); resolve('aborted'); }, { once: true });
+    });
+  });
+  assert.equal(await slow, 'aborted');
+  const elapsed = Date.now() - started;
+  assert.ok(changed);
+  assert.ok(elapsed >= 40 && elapsed < 1000, '应沿用开始时的 60ms 定时器，实际 ' + elapsed + 'ms');
+  // 下一次调用以热更新后的 5000ms 预算执行，正常返回且不被旧定时器取消。
+  const fastExec = call('wait_for', { text: '不存在' });
+  const fast = await h.events['tools/execute'](fastExec, async () => {
+    await new Promise(resolve => setTimeout(resolve, 90));
+    return 'done';
+  });
+  assert.equal(fast, 'done');
+  assert.equal(fastExec.signal.aborted, false);
+  assert.equal(h.entry.toolCallTimeoutMs, 120000, '启动快照不因热更新重写注册表');
 });
 test('按需加载的工具仍经过审批与 guard', async () => {
   const h = await host({ toolLoading: 'on-demand', denyTools: ['upload_file'] });

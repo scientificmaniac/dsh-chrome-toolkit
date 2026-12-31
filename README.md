@@ -17,21 +17,34 @@
 - **更安全的审批与超时**：审批提示只显示页面 ID、URL 源（协议/主机/端口）、文件数与是否写入指定路径，不包含脚本、表单、凭据、查询串或完整路径；审批服务异常时直接拒绝。调用超时会向 DSH 调用链发送取消信号并等待真实调用收尾；取消是协作式的，不能保证 Chrome 已停止工作，重试前请检查页面。
 - **许可证**：仓库以 MIT 许可证发布，版权归 YuziSka 与 Nauchnyy-urod；本插件最初源自 [yuzi-ska/DSH-Chrome-devtools](https://github.com/yuzi-ska/DSH-Chrome-devtools)，v0.2.0 起由 Nauchnyy-urod 大幅重写。见 [LICENSE](LICENSE)。
 
+## 0.4.0 新增功能：DSH 0.4.1 适配、调用链诊断与原生设置
+
+- **兼容性重验**：已在 DSH Desktop `0.4.1-alpha.1` 实机验证：桌面主会话与子代理均可见 38 个 `mcp__chrome-devtools__*` 工具并成功调用；默认 PTC（`run_code`）模式下 `tools["mcp__chrome-devtools__list_pages"]({})` 正常。headless 模板默认不含 `mcpManager`，测试 profile 需显式启用 `credentials` 与插入 `mcp-manager` 后插件才激活。
+- **修复冷启动首步竞态**：0.4.1 的 PTC 模型步骤可能早于 MCP 首次连接完成就开始，导致首步拿到的 `tools` 中还没有 Chrome 工具（报 `tools.mcp__chrome-devtools__... is not a function`）。共享模式现在在插件激活阶段等待本实例首次连接尝试结束（`waitForInitialConnection`：`connected`、`reconnecting`、`failed` 等都立即放行，旧管理器没有 `list()` 时跳过），因此首个模型步骤开始时工具已注册。逐会话隔离模式本身在 `agent/created` 中挂载客户端，无需此等待。
+- **审批**：0.4.1 的审批机制未改动 `tools/pre-execute` 与 `approval.request` 契约。实机在 headless（`danger-full-access`、`--approval-policy ask`）下无审批通道时，`navigate_page` 在插件闸门被拒并返回 `Chrome 操作未获批准`，未进入浏览器。另在隔离测试 profile 用仅测试用的 `approval/request` 应答器返回 `allowed-once`，实测 `fill`、`fill_form`、`click`、`new_page` 经真实审批服务放行并完成页面操作；真实人工点击审批卡片仍按联调清单验收。
+- **调用链诊断**：新增 `diagnostics`（默认 `true`）与 `diagnosticsFile`。每次 Chrome 工具调用记录决策门、审批耗时、派发（浏览器执行+传输）耗时、宿主收尾与策略残余时间；连接事件记录首次就绪毫秒数与状态序列；其它工具记录是否落在 MCP 就绪窗口内。不记录参数、脚本、URL、页面内容或模型输出，写入失败不影响调用。查看报告：`npm run diagnostics`。字段定义、判读表与限制见 [调用链诊断](docs/diagnostics.md)。
+
+- **实机对照评测**：同一 DSH 0.4.1、同一模型和本地校验页，各跑 8 轮：旧版 v0.2.0 为 7/8、新版 v0.4.0 为 8/8，成功轮平均耗时约 23.47 vs 23.32 秒；全部错误均为模型漏传 `pageId`，唯一失败是旧版模型报错后早停，差异不能归因于插件可靠性，样本也不足以宣称提速。方法与拆解见[实机对照评测](docs/benchmark.md)。
+- **原生设置（第一步）**：在 DSH 0.4.1 的「插件」→ `dsh-chrome-toolkit` →「设置」页渲染原生表单，可热更新三个 `.volatile()` 字段：审批策略 `policy`（`ask`/`deny`）、单次调用预算 `toolCallTimeoutMs`（正整数毫秒）与始终禁止的工具 `denyTools`。保存写入目标 profile 的补丁，立即约束后续调用；进行中的调用保留启动时的超时预算，新策略不追溯已获批准的调用。其余字段（启动参数、实例名、隔离、诊断路径等）不改 schema 为 volatile，仍需用 profile 补丁或 `scripts/preset.mjs`，并重启宿主。原生表单不替代独立设置服务的令牌访问、预览、勾选确认与备份流程。
+
 实机联调步骤见[联调清单](docs/manual-checks.md)；`npm test` 只跑离线测试，不启动 DSH 或 Chrome。
 
 ## 快速使用
 
-需要 DSH 的 mcpManager 与 tools 服务，已在 Desktop 0.4.0-alpha.1 验证。实例状态与恢复由 MCP 管理器负责。导航、脚本、上传、页面交互、文件导出和未知工具逐次请求 DSH 审批。无审批通道时拒绝，审批可能由宿主自动处理。普通快照和截图仍可读取页面。按需加载后的调用也要审批。超时后后台任务可能仍在运行。
+需要 DSH 的 mcpManager 与 tools 服务。最新实机验证版本为 Desktop `0.4.1-alpha.1`（此前记录为 `0.4.0-alpha.1`）。实例状态与恢复由 MCP 管理器负责。导航、脚本、上传、页面交互、文件导出和未知工具逐次请求 DSH 审批；0.4.1 的 Auto 模式可能按模型回复合并审查，但审批策略为 `never` 或没有审批通道时一律拒绝，插件不会绕过宿主审批。普通快照和截图仍可读取页面。按需加载后的调用也要审批。超时后后台任务可能仍在运行。
 
 默认预览。加 `--apply desktop` 备份并写入，覆盖已有条目另加 `--replace`，重启生效。额外实例强制隔离，同一实例仍跨会话共享。可选 `--policy deny`、`--deny upload_file` 或 `--mode slim|light|memory|mock`。Host 仅接受预设支持的参数，后文上游自定义浏览器参数仅供参考。
 
 ```bash
 npm run settings -- --profile desktop          # 本地设置页，终端打印临时链接
 npm run doctor -- --profile desktop --probe
+npm run diagnostics                          # 读取调用链诊断 JSONL 并输出阶段耗时报告
 node scripts/preset.mjs --help
 node scripts/preset.mjs privacy-first --instance audit --on-demand --idle 30m --timeout-ms 300000
 npm run test:browser
 ```
+
+在 Web/Desktop 的 DSH 0.4.1 中，进入「插件」→ `dsh-chrome-toolkit` →「设置」可直接修改审批策略、调用预算与禁止工具列表；独立设置服务仍保留其余字段的预览、备份与写入能力。
 
 ## 默认安全与隐私基线
 
@@ -301,10 +314,12 @@ node scripts/install.mjs --uninstall
 cordis.patch.yml              默认 bundle 行（日常预设 + 精确固定版本）
 presets/                      完整用户层覆盖：daily / privacy-first / headless-automation / local-project
 index.js                      DSH 插件入口：配置校验、审批、超时与会话隔离挂载
+client.js                     原生设置客户端（免构建 React 工厂）：三个可热更新字段
 scripts/lib/upstream.mjs      固定版本常量与真实 stdio MCP 握手客户端
 scripts/lib/presets.mjs       预设渲染与完整覆盖校验（CLI 与设置页共用）
 scripts/lib/profile.mjs       profile 读取、写入、备份与并发变更保护
-scripts/lib/lifecycle.mjs     逐 Agent 客户端挂载与超时取消
+scripts/lib/lifecycle.mjs     逐 Agent 客户端挂载、首次连接等待与超时取消
+scripts/lib/trace.mjs         调用链诊断：分阶段计时、JSONL 追加与轮转
 scripts/lib/diagnostics.mjs   profile 配置与运行进程核对
 scripts/lib/processes.mjs     Windows 进程树收集与匹配
 scripts/lib/settings-server.mjs  本地设置服务（令牌、预览、写入）
@@ -312,15 +327,18 @@ scripts/generate-tools.mjs    生成 docs/tools.json、docs/tools.md、README �
 scripts/preset.mjs            只读渲染完整覆盖；--apply 写入；--per-session 等选项
 scripts/settings.mjs          启动本地设置页
 scripts/doctor.mjs            环境、配置与进程诊断
+scripts/diagnostics-report.mjs 读取诊断 JSONL 并汇总连接与调用阶段耗时
 scripts/upgrade-upstream.mjs  显式候选版本号替换，供人工与升级 PR 工作流使用
 scripts/install.mjs           本地链接安装 / 检查 / 卸载
 scripts/ui/                   设置页静态资源
 tests/                        离线不变量与运行时测试；升级工作流与 CI 见 .github/workflows/
 docs/                         自动生成的工具快照、可读描述与实机联调清单
+docs/diagnostics.md           调用链诊断的字段、判读与隐私边界
+docs/benchmark.md             本地测试页 8 轮对照评测的方法、数据与局限
 LICENSE                       MIT 许可证（Copyright (c) 2026 YuziSka, Nauchnyy-urod）
 ```
 
-开发提示：本地链接安装后，改 `cordis.patch.yml` 需重启宿主；用户层覆盖优先于 bundle 默认。`npm test` 不需要浏览器，`npm run tools:check` 只握手不启动浏览器；真实浏览器验收需本机 Chrome，本仓库不把手动验收伪装成全自动覆盖。
+开发提示：本地链接安装后，改 `cordis.patch.yml` 需重启宿主；用户层覆盖优先于 bundle 默认；通过原生设置保存的 `.volatile()` 字段除外，它们在宿主存活期间热更新。原生客户端依赖 `dsh-client-ui-settings` 与 `dsh-client-ui-plugin-manager`，仅在 DSH 0.4.1 起的原生设置界面中渲染，旧宿主不会展示该表单、但插件其余能力不受影响。`npm test` 不需要浏览器，`npm run tools:check` 只握手不启动浏览器；真实浏览器验收需本机 Chrome，本仓库不把手动验收伪装成全自动覆盖。
 
 ## 许可证
 
